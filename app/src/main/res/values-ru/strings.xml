@@ -491,4 +491,6 @@
 <string name="ws_path">Путь к WebSocket</string>
 <string name="xtls_flow">Flow (подпротокол VLESS)</string>
 <string name="yes">Да</string>
+<string name="app_vpn_proxy_warning">Только выбранные приложения используют VPN. Остальные подключаются напрямую.</string>
+<string name="app_vpn_bypass_warning">Выбранные приложения подключаются напрямую. Остальные используют VPN.</string>
 </resources>

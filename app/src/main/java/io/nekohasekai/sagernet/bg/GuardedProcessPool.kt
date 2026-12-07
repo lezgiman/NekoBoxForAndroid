@@ -8,10 +8,8 @@ import android.system.OsConstants
 import androidx.annotation.MainThread
 import io.nekohasekai.sagernet.SagerNet
 import io.nekohasekai.sagernet.ktx.Logs
-import io.nekohasekai.sagernet.utils.Commandline
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
-import libcore.Libcore
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -31,8 +29,11 @@ class GuardedProcessPool(private val onFatal: suspend (IOException) -> Unit) : C
     ) {
         private lateinit var process: Process
 
-        private fun streamLogger(input: InputStream, logger: (String) -> Unit) = try {
-            input.bufferedReader().forEachLine(logger)
+        private fun drainStream(input: InputStream) = try {
+            input.use { stream ->
+                val buffer = ByteArray(4096)
+                while (stream.read(buffer) != -1) Unit
+            }
         } catch (_: IOException) {
         }    // ignore
 
@@ -50,10 +51,10 @@ class GuardedProcessPool(private val onFatal: suspend (IOException) -> Unit) : C
             try {
                 while (true) {
                     thread(name = "stderr-$cmdName") {
-                        streamLogger(process.errorStream) { Libcore.nekoLogPrintln("[$cmdName] $it") }
+                        drainStream(process.errorStream)
                     }
                     thread(name = "stdout-$cmdName") {
-                        streamLogger(process.inputStream) { Libcore.nekoLogPrintln("[$cmdName] $it") }
+                        drainStream(process.inputStream)
                         // this thread also acts as a daemon thread for waitFor
                         runBlocking { exitChannel.send(process.waitFor()) }
                     }
@@ -68,13 +69,13 @@ class GuardedProcessPool(private val onFatal: suspend (IOException) -> Unit) : C
                         exitCode == 128 + OsConstants.SIGKILL -> Logs.w("$cmdName was killed")
                         else -> Logs.w(IOException("$cmdName unexpectedly exits with code $exitCode"))
                     }
-                    Logs.i("restart process: ${Commandline.toString(cmd)} (last exit code: $exitCode)")
+                    Logs.i("restart process: $cmdName (last exit code: $exitCode)")
                     start()
                     running = true
                     onRestartCallback?.invoke()
                 }
             } catch (e: IOException) {
-                Logs.w("error occurred. stop guard: ${Commandline.toString(cmd)}")
+                Logs.w("error occurred. stop guard: $cmdName")
                 GlobalScope.launch(Dispatchers.Main) { onFatal(e) }
             } finally {
                 if (running) withContext(NonCancellable) {  // clean-up cannot be cancelled
@@ -108,7 +109,7 @@ class GuardedProcessPool(private val onFatal: suspend (IOException) -> Unit) : C
         env: MutableMap<String, String> = mutableMapOf(),
         onRestartCallback: (suspend () -> Unit)? = null
     ) {
-        Logs.i("start process: ${Commandline.toString(cmd)}")
+        Logs.i("start process: ${File(cmd.first()).nameWithoutExtension}")
         Guard(cmd, env).apply {
             start() // if start fails, IOException will be thrown directly
             launch { looper(onRestartCallback) }

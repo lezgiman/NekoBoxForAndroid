@@ -164,6 +164,16 @@ class AppManagerActivity : ThemedActivity() {
     private var loader: Job? = null
     private var apps = emptyList<ProxiedApp>()
     private val appsAdapter = AppsAdapter()
+    private var appliedProxyApps = false
+    private var appliedBypass = false
+    private var appliedIndividual = ""
+
+    private fun updateVpnModeWarning() {
+        binding.appVpnModeWarning.setText(
+            if (DataStore.bypass) R.string.app_vpn_bypass_warning
+            else R.string.app_vpn_proxy_warning
+        )
+    }
 
     private fun initProxiedUids(str: String = DataStore.individual) {
         proxiedUids.clear()
@@ -215,11 +225,16 @@ class AppManagerActivity : ThemedActivity() {
             setHomeAsUpIndicator(R.drawable.ic_navigation_close)
         }
 
+        appliedProxyApps = DataStore.proxyApps
+        appliedBypass = DataStore.bypass
+        appliedIndividual = DataStore.individual
+
         if (!DataStore.proxyApps) {
             DataStore.proxyApps = true
         }
 
         binding.bypassGroup.check(if (DataStore.bypass) R.id.appProxyModeBypass else R.id.appProxyModeOn)
+        updateVpnModeWarning()
         binding.bypassGroup.setOnCheckedChangeListener { _, checkedId ->
             when (checkedId) {
                 R.id.appProxyModeDisable -> {
@@ -230,6 +245,7 @@ class AppManagerActivity : ThemedActivity() {
                 R.id.appProxyModeOn -> DataStore.bypass = false
                 R.id.appProxyModeBypass -> DataStore.bypass = true
             }
+            updateVpnModeWarning()
         }
         binding.autoSelectProxyApps.setOnClickListener { selectProxyApp() }
 
@@ -394,6 +410,19 @@ class AppManagerActivity : ThemedActivity() {
     override fun onKeyUp(keyCode: Int, event: KeyEvent?) = if (keyCode == KeyEvent.KEYCODE_MENU) {
         if (binding.toolbar.isOverflowMenuShowing) binding.toolbar.hideOverflowMenu() else binding.toolbar.showOverflowMenu()
     } else super.onKeyUp(keyCode, event)
+
+    override fun onStop() {
+        super.onStop()
+        if (appliedProxyApps != DataStore.proxyApps ||
+            appliedBypass != DataStore.bypass ||
+            appliedIndividual != DataStore.individual
+        ) {
+            if (DataStore.serviceState.canStop) SagerNet.reloadService(full = true)
+            appliedProxyApps = DataStore.proxyApps
+            appliedBypass = DataStore.bypass
+            appliedIndividual = DataStore.individual
+        }
+    }
 
     override fun onDestroy() {
         instance = null
